@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="it" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>NauticNav - Premium Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom map filters per un look radar/nautico moderno */
+        .leaflet-vivid-dark .leaflet-tile-container {
+            filter: invert(95%) hue-rotate(190deg) brightness(90%) contrast(95%);
+        }
+        .leaflet-container {
+            background: #090d16 !important;
+        }
+        @keyframes pulse-red {
+            0%, 100% { background-color: #991b1b; box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+            50% { background-color: #dc2626; box-shadow: 0 0 20px 10px rgba(220, 38, 38, 0); }
+        }
+        .animate-mob {
+            animation: pulse-red 1.5s infinite ease-in-out;
+        }
+        .boat-icon-container {
+            transition: transform 0.15s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        /* Custom Scrollbar per look pulito */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(59, 130, 246, 0.3);
+            border-radius: 9999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(59, 130, 246, 0.5);
+        }
+    </style>
+</head>
+<body class="h-full flex flex-col font-sans select-none antialiased bg-slate-950 text-slate-100">
+
+    <header class="bg-slate-900/80 backdrop-blur-md border-b border-slate-800/60 px-6 py-4 flex justify-between items-center shrink-0 z-10 shadow-lg">
+        <div class="flex items-center space-x-3">
+            <div class="bg-blue-500/10 p-2 rounded-lg border border-blue-500/20">
+                <i data-lucide="compass" class="text-blue-400 w-6 h-6 animate-spin-slow"></i>
+            </div>
+            <span class="text-2xl font-black tracking-widest bg-gradient-to-r from-slate-100 to-slate-400 bg-clip-text text-transparent">NAUTIC<span class="text-blue-500">NAV</span></span>
+        </div>
+        <div class="flex items-center space-x-4">
+            <div id="gps-accuracy" class="flex items-center space-x-2 bg-slate-950/60 px-3 py-1.5 rounded-full border border-slate-800 text-xs font-semibold text-amber-400 shadow-inner">
+                <i data-lucide="satellite" class="w-4 h-4"></i>
+                <span>GPS: Ricerca Segnale...</span>
+            </div>
+            <div id="battery-status" class="flex items-center space-x-2 bg-slate-950/60 px-3 py-1.5 rounded-full border border-slate-800 text-xs font-semibold text-slate-400 shadow-inner">
+                <i data-lucide="battery" class="w-4 h-4 text-emerald-400"></i>
+                <span>--%</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+        
+        <section class="w-full lg:w-96 flex flex-col p-4 space-y-4 overflow-y-auto custom-scroll border-r border-slate-800/50 bg-slate-900/30 backdrop-blur-xl z-10 shrink-0">
+            
+            <div id="sys-alert-banner" class="hidden p-3 rounded-xl text-sm font-bold flex items-center space-x-2 transition-all border shadow-lg shadow-red-950/20"></div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btn-toggle-nav" class="py-4 px-3 bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 active:from-blue-700 active:to-blue-800 text-white font-black rounded-2xl flex flex-col items-center justify-center space-y-2 shadow-lg shadow-blue-950/40 border border-blue-500/30 transition-all text-xs tracking-wider cursor-pointer">
+                    <i data-lucide="play" id="icon-nav" class="w-6 h-6 fill-white/20"></i>
+                    <span id="text-nav">INIZIA NAV</span>
+                </button>
+                <button id="btn-mob" class="py-4 px-3 bg-gradient-to-b from-red-700 to-red-800 hover:from-red-600 hover:to-red-700 active:from-red-800 active:to-red-900 text-white font-black rounded-2xl flex flex-col items-center justify-center space-y-2 shadow-lg shadow-red-950/50 border border-red-600/30 transition-all text-xs tracking-wider cursor-pointer">
+                    <i data-lucide="life-buoy" class="w-6 h-6 animate-pulse"></i>
+                    <span>UOMO IN MARE</span>
+                </button>
+            </div>
+
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800/80 shadow-xl space-y-3">
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="text-center p-3 bg-slate-950/80 rounded-xl border border-slate-800/40 shadow-inner">
+                        <span class="text-[11px] text-slate-400 block uppercase font-bold tracking-wider mb-1">Velocità</span>
+                        <span id="speed-knots" class="text-4xl font-black text-amber-400 tracking-tight">0.0</span>
+                        <span class="text-[10px] text-slate-500 block font-bold mt-0.5">Nodi (kn)</span>
+                    </div>
+                    <div class="text-center p-3 bg-slate-950/80 rounded-xl border border-slate-800/40 shadow-inner">
+                        <span class="text-[11px] text-slate-400 block uppercase font-bold tracking-wider mb-1">Distanza</span>
+                        <span id="trip-distance" class="text-4xl font-black text-blue-400 tracking-tight">0.00</span>
+                        <span class="text-[10px] text-slate-500 block font-bold mt-0.5">Miglia (NM)</span>
+                    </div>
+                </div>
+                <div class="text-center p-2 bg-slate-950/40 rounded-xl border border-slate-800/20">
+                    <span class="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">Velocità di Fondo: </span>
+                    <span id="speed-kmh" class="text-xs font-mono font-bold text-slate-300">0.0 km/h</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4">
+                <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800/80 shadow-xl flex flex-col items-center justify-center relative overflow-hidden group">
+                    <div class="absolute inset-0 bg-gradient-to-b from-blue-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                    <span class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-3">Prua Bussola (HDG)</span>
+                    
+                    <div class="w-32 h-32 border-4 border-slate-800 rounded-full flex items-center justify-center relative bg-gradient-to-b from-slate-950 to-slate-900 shadow-2xl shadow-black/80" id="compass-ring">
+                        <span class="absolute top-1 text-[10px] font-black text-red-500">N</span>
+                        <span class="absolute right-1.5 text-[10px] font-black text-slate-500">E</span>
+                        <span class="absolute bottom-1 text-[10px] font-black text-slate-500">S</span>
+                        <span class="absolute left-1.5 text-[10px] font-black text-slate-500">W</span>
+                        
+                        <div class="absolute inset-2 border border-dashed border-slate-800/60 rounded-full"></div>
+                        
+                        <div id="compass-arrow" class="w-12 h-12 absolute origin-center transition-transform duration-100 ease-out" style="transform: rotate(0deg);">
+                            <svg viewBox="0 0 100 100" class="w-full h-full drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)]">
+                                <path d="M50,5 C68,35 72,75 65,90 C58,95 42,95 35,90 C28,75 32,35 50,5 Z" fill="#3b82f6" stroke="#ffffff" stroke-width="3" />
+                                <path d="M38,60 C42,55 58,55 62,60 C64,75 64,82 61,86 C55,88 45,88 39,86 C36,82 36,75 38,60 Z" fill="#0f172a" opacity="0.8" stroke="#334155" stroke-width="1"/>
+                                <line x1="50" y1="5" x2="50" y2="45" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/>
+                            </svg>
+                        </div>
+                    </div>
+                    <span id="heading-val" class="text-2xl font-black text-amber-400 mt-3 tracking-wide bg-slate-950/80 px-4 py-1 rounded-full border border-slate-800 shadow-inner">---°</span>
+                </div>
+
+                <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800/80 shadow-xl space-y-3 text-xs">
+                    <div class="flex items-start space-x-2 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
+                        <i data-lucide="map-pin" class="w-4 h-4 text-blue-400 mt-0.5 shrink-0"></i>
+                        <div class="w-full">
+                            <span class="text-slate-400 font-bold block uppercase tracking-wider text-[10px]">Gradi Decimali</span>
+                            <span id="coord-dd" class="font-mono text-slate-200 block mt-0.5 leading-relaxed">Lat: --<br>Lon: --</span>
+                        </div>
+                    </div>
+                    <div class="flex items-start space-x-2 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
+                        <i data-lucide="anchor" class="w-4 h-4 text-slate-400 mt-0.5 shrink-0"></i>
+                        <div class="w-full">
+                            <span class="text-slate-400 font-bold block uppercase tracking-wider text-[10px]">Coordinate Navigazione (DMS)</span>
+                            <span id="coord-dms" class="font-mono text-amber-500 block mt-0.5 leading-relaxed">--</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="mob-info-panel" class="hidden bg-red-950/60 backdrop-blur-md border border-red-800/80 p-4 rounded-2xl space-y-3 animate-pulse shadow-xl shadow-red-950/40">
+                <div class="flex justify-between items-center">
+                    <span class="font-black text-red-400 uppercase tracking-widest flex items-center text-xs">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 mr-1.5 text-red-500"></i> EMERGENZA MOB
+                    </span>
+                    <button id="btn-clear-mob" class="bg-red-700 hover:bg-red-600 px-3 py-1 rounded-lg text-[10px] font-black text-white uppercase border border-red-500/30 shadow-md cursor-pointer">Annulla</button>
+                </div>
+                <p id="mob-coords" class="font-mono text-slate-300 bg-slate-950/50 p-2 rounded-lg text-center border border-red-900/30">Lat: -- Lon: --</p>
+                <div class="grid grid-cols-2 gap-2 text-center pt-2 border-t border-red-900/40">
+                    <div class="bg-slate-950/40 p-2 rounded-xl">
+                        <span class="text-slate-400 block text-[9px] font-bold uppercase tracking-wider">Distanza Target</span>
+                        <span id="mob-distance" class="text-xl font-black text-white">-- NM</span>
+                    </div>
+                    <div class="bg-slate-950/40 p-2 rounded-xl">
+                        <span class="text-slate-400 block text-[9px] font-bold uppercase tracking-wider">Rotta Rientro</span>
+                        <span id="mob-bearing" class="text-xl font-black text-amber-400">--°</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800/80 shadow-xl space-y-3">
+                <h3 class="text-xs font-black uppercase text-slate-400 flex items-center tracking-widest">
+                    <i data-lucide="cloud-lightning" class="w-4 h-4 mr-2 text-blue-400"></i> METEO IN AREA
+                </h3>
+                <div id="meteo-loading" class="text-xs text-slate-500 italic px-2">In attesa di posizione GPS valido...</div>
+                <div id="meteo-content" class="hidden grid grid-cols-2 gap-2 text-xs">
+                    <div class="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/40 flex items-center space-x-2">
+                        <i data-lucide="thermometer" class="text-orange-400 w-4 h-4 shrink-0"></i>
+                        <div><span class="text-slate-400 block text-[9px] uppercase font-bold tracking-wider">Aria</span><span id="meteo-temp" class="font-bold font-mono text-slate-200">--</span></div>
+                    </div>
+                    <div class="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/40 flex items-center space-x-2">
+                        <i data-lucide="wind" class="text-teal-400 w-4 h-4 shrink-0"></i>
+                        <div><span class="text-slate-400 block text-[9px] uppercase font-bold tracking-wider">Vento</span><span id="meteo-wind" class="font-bold text-teal-400 font-mono">-- kn</span></div>
+                    </div>
+                    <div class="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/40 flex items-center space-x-3 col-span-2 justify-between">
+                        <div class="flex items-center space-x-2">
+                            <i data-lucide="waves" class="text-blue-400 w-4 h-4 shrink-0"></i>
+                            <div><span class="text-slate-400 block text-[9px] uppercase font-bold tracking-wider">Altezza Onde</span><span id="meteo-waves" class="font-bold text-slate-200 font-mono">-- m</span></div>
+                        </div>
+                        <div class="flex items-center space-x-2 bg-slate-950 p-1.5 px-3 rounded-lg border border-slate-800">
+                            <span class="text-slate-500 text-[9px] font-bold uppercase tracking-wider">Dir:</span>
+                            <div id="wind-dir-arrow" class="w-5 h-5 rounded-full flex items-center justify-center text-teal-400 font-black transition-transform" style="transform: rotate(0deg);">&uarr;</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800/80 shadow-xl flex-1 flex flex-col min-h-[220px]">
+                <h3 class="text-xs font-black uppercase text-slate-400 flex items-center tracking-widest mb-3">
+                    <i data-lucide="folder-heart" class="w-4 h-4 mr-2 text-purple-400"></i> LOGBOOK ROTTE
+                </h3>
+                <div id="track-list" class="space-y-2 overflow-y-auto pr-1 flex-1 custom-scroll"></div>
+            </div>
+
+        </section>
+
+        <section class="flex-1 h-full relative">
+            <div id="map" class="w-full h-full leaflet-vivid-dark z-0"></div>
+        </section>
+
+    </main>
+
+    <script>
+        // --- COORD CONVERTER UTILS ---
+        function decToDMS(lat, lon) {
+            const convert = d => {
+                const absD = Math.abs(d);
+                const deg = Math.floor(absD);
+                const min = Math.floor((absD - deg) * 60);
+                const sec = (((absD - deg) * 60) - min * 60).toFixed(1);
+                return `${deg}°${min}'${sec}"`;
+            };
+            return `Lat: ${convert(lat)} ${lat >= 0 ? 'N' : 'S'}<br>Lon: ${convert(lon)} ${lon >= 0 ? 'E' : 'W'}`;
+        }
+
+        function haversineDistance(coords1, coords2) {
+            const R = 6371; // Raggio Terra in km
+            const dLat = (coords2.lat - coords1.lat) * Math.PI / 180;
+            const dLon = (coords2.lng - coords1.lng) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(coords1.lat * Math.PI / 180) * Math.cos(coords2.lat * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c; 
+        }
+
+        function calculateBearing(lat1, lon1, lat2, lon2) {
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            lat1 = lat1 * Math.PI / 180;
+            lat2 = lat2 * Math.PI / 180;
+            const y = Math.sin(dLon) * Math.cos(lat2);
+            const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+            let brng = Math.atan2(y, x) * 180 / Math.PI;
+            return (brng + 360) % 360;
+        }
+
+        // --- GESTIONE DELLO STORAGE LOCALE ---
+        const StorageManager = {
+            saveTrack(track) {
+                const tracks = this.getAllTracks();
+                tracks.push(track);
+                localStorage.setItem('nauticnav_tracks', JSON.stringify(tracks));
+            },
+            getAllTracks() {
+                return JSON.parse(localStorage.getItem('nauticnav_tracks')) || [];
+            },
+            deleteTrack(timestamp) {
+                let tracks = this.getAllTracks();
+                tracks = tracks.filter(t => t.id !== timestamp);
+                localStorage.setItem('nauticnav_tracks', JSON.stringify(tracks));
+            }
+        };
+
+        // --- CORE APPLICATION CONTROLLER ---
+        const App = {
+            state: {
+                isNavigating: false,
+                currentTrack: null,
+                currentPosition: null,
+                mobPosition: null,
+                deviceHeading: 0,
+                watchId: null
+            },
+
+            map: null,
+            userMarker: null,
+            livePolyline: null,
+            archivePolyline: null,
+            meteoLoaded: false,
+
+            init() {
+                lucide.createIcons();
+                this.initMap();
+                this.initSystemListeners();
+                this.bindEvents();
+                this.renderTrackArchive();
+            },
+
+            initMap() {
+                this.map = L.map('map', { zoomControl: false }).setView([41.89, 12.49], 6);
+                
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 18,
+                    attribution: '&copy; OpenStreetMap'
+                }).addTo(this.map);
+
+                L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {
+                    maxZoom: 18,
+                    attribution: '&copy; OpenSeaMap'
+                }).addTo(this.map);
+
+                L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+
+                this.livePolyline = L.polyline([], { color: '#00e5ff', weight: 5, opacity: 0.9, dashArray: '1, 2' }).addTo(this.map);
+            },
+
+            initSystemListeners() {
+                if (navigator.getBattery) {
+                    navigator.getBattery().then(battery => {
+                        const updateBattery = () => {
+                            document.getElementById('battery-status').querySelector('span').innerText = `${Math.round(battery.level * 100)}%`;
+                        };
+                        updateBattery();
+                        battery.addEventListener('levelchange', updateBattery);
+                    });
+                }
+
+                if (window.DeviceOrientationEvent) {
+                    window.addEventListener('deviceorientationabsolute', (e) => this.handleOrientation(e), true);
+                    window.addEventListener('deviceorientation', (e) => this.handleOrientation(e), true);
+                }
+
+                this.startGpsTracking();
+            },
+
+            handleOrientation(event) {
+                let heading = event.webkitCompassHeading || event.alpha;
+                if (heading !== null && heading !== undefined) {
+                    if(!event.webkitCompassHeading && event.absolute === false) {
+                        heading = 360 - heading; 
+                    }
+                    this.state.deviceHeading = Math.round(heading);
+                    document.getElementById('compass-arrow').style.transform = `rotate(${-this.state.deviceHeading}deg)`;
+                    document.getElementById('heading-val').innerText = `${this.state.deviceHeading}°`;
+                    
+                    this.updateBoatRotation();
+                }
+            },
+
+            updateBoatRotation() {
+                if (this.userMarker) {
+                    const boatElement = this.userMarker.getElement()?.querySelector('.boat-icon-container');
+                    if (boatElement) {
+                        boatElement.style.transform = `rotate(${this.state.deviceHeading}deg)`;
+                    }
+                }
+            },
+
+            startGpsTracking() {
+                if (!navigator.geolocation) {
+                    this.showBanner("Errore: Il dispositivo non supporta il GPS.", "bg-red-950 border-red-800 text-red-200");
+                    return;
+                }
+
+                // Configurato con un timeout a 30s per correggere i ritardi nativi e i bug di iOS Safari
+                this.state.watchId = navigator.geolocation.watchPosition(
+                    (pos) => this.onGpsSuccess(pos),
+                    (err) => this.onGpsError(err),
+                    { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 }
+                );
+            },
+
+            onGpsSuccess(position) {
+                const { latitude, longitude, speed, accuracy, heading } = position.coords;
+                this.state.currentPosition = { lat: latitude, lng: longitude };
+
+                if (heading !== null && heading !== undefined && speed > 0.5) {
+                    this.state.deviceHeading = Math.round(heading);
+                }
+
+                const gpsBox = document.getElementById('gps-accuracy');
+                gpsBox.querySelector('span').innerText = `GPS: ±${Math.round(accuracy)}m`;
+                gpsBox.className = accuracy < 15 ? "flex items-center space-x-2 bg-slate-950/60 px-3 py-1.5 rounded-full border border-slate-800 text-xs font-semibold text-emerald-400" : "flex items-center space-x-2 bg-slate-950/60 px-3 py-1.5 rounded-full border border-slate-800 text-xs font-semibold text-amber-500";
+
+                document.getElementById('coord-dd').innerHTML = `Lat: ${latitude.toFixed(5)}<br>Lon: ${longitude.toFixed(5)}`;
+                document.getElementById('coord-dms').innerHTML = decToDMS(latitude, longitude);
+
+                const speedMs = speed || 0;
+                const knots = speedMs * 1.94384;
+                const kmh = speedMs * 3.6;
+
+                document.getElementById('speed-knots').innerText = knots.toFixed(1);
+                document.getElementById('speed-kmh').innerText = `${kmh.toFixed(1)} km/h`;
+
+                // NUOVO DISEGNO SVG REALISTICO E DEFINITO DI UNA BARCA SULLA MAPPA
+                if (!this.userMarker) {
+                    const boatIcon = L.divIcon({
+                        className: 'custom-boat-marker',
+                        html: `
+                            <div class="boat-icon-container" style="width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; transform: rotate(${this.state.deviceHeading}deg);">
+                                <svg viewBox="0 0 100 100" style="width: 32px; height: 48px; filter: drop-shadow(0px 4px 8px rgba(0,0,0,0.7));">
+                                    <path d="M50,2 C72,35 76,78 68,94 C60,98 40,98 32,94 C24,78 28,35 50,2 Z" fill="#ffffff" stroke="#1d4ed8" stroke-width="4"/>
+                                    <path d="M50,8 C66,38 70,74 64,88 C57,91 43,91 36,88 C30,74 34,38 50,8 Z" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+                                    <path d="M35,52 C35,42 50,38 65,42 C65,42 63,55 50,55 C37,55 35,52 35,52 Z" fill="#0f172a" stroke="#1e293b" stroke-width="2"/>
+                                    <path d="M34,91 L66,91 L64,95 L36,95 Z" fill="#cbd5e1"/>
+                                    <line x1="50" y1="2" x2="50" y2="38" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
+                                </svg>
+                            </div>
+                        `,
+                        iconSize: [50, 50],
+                        iconAnchor: [20, 20]
+                    });
+
+                    this.userMarker = L.marker([latitude, longitude], { icon: boatIcon }).addTo(this.map);
+                    this.map.setView([latitude, longitude], 16);
+                } else {
+                    this.userMarker.setLatLng([latitude, longitude]);
+                    this.updateBoatRotation();
+                }
+
+                if (this.state.isNavigating && this.state.currentTrack) {
+                    const points = this.state.currentTrack.points;
+                    const lastPoint = points[points.length - 1];
+                    const newPoint = { lat: latitude, lng: longitude, time: Date.now(), speed: knots };
+                    
+                    if (lastPoint) {
+                        const dKm = haversineDistance(lastPoint, newPoint);
+                        const dNM = dKm * 0.539957;
+                        this.state.currentTrack.distance += dNM;
+                    }
+                    
+                    points.push(newPoint);
+                    if(knots > this.state.currentTrack.maxSpeed) this.state.currentTrack.maxSpeed = knots;
+
+                    this.livePolyline.addLatLng([latitude, longitude]);
+                    document.getElementById('trip-distance').innerText = this.state.currentTrack.distance.toFixed(2);
+                }
+
+                if (this.state.mobPosition) {
+                    this.updateMobCalculations(latitude, longitude);
+                }
+
+                if (!this.meteoLoaded) {
+                    this.fetchMeteoData(latitude, longitude);
+                    this.meteoLoaded = true;
+                }
+            },
+
+            onGpsError(error) {
+                let msg = "Errore GPS Generico.";
+                if(error.code === 1) msg = "Permesso GPS negato! Abilita la localizzazione.";
+                if(error.code === 2) msg = "Segnale GPS non disponibile.";
+                if(error.code === 3) msg = "Timeout GPS. Ricezione debole.";
+                this.showBanner(msg, "bg-red-950/80 border-red-800 text-red-200");
+            },
+
+            showBanner(text, classes) {
+                const banner = document.getElementById('sys-alert-banner');
+                banner.className = `p-3 rounded-xl text-sm font-bold flex items-center space-x-2 transition-all border shadow-lg ${classes}`;
+                banner.innerHTML = `<span>${text}</span>`;
+                banner.classList.remove('hidden');
+            },
+
+            updateMobCalculations(lat, lon) {
+                const distKm = haversineDistance({lat, lng: lon}, {lat: this.state.mobPosition.lat, lng: this.state.mobPosition.lng});
+                const distNM = distKm * 0.539957;
+                const bearing = calculateBearing(lat, lon, this.state.mobPosition.lat, this.state.mobPosition.lng);
+
+                document.getElementById('mob-distance').innerText = `${distNM.toFixed(2)} NM`;
+                document.getElementById('mob-bearing').innerText = `${Math.round(bearing)}°`;
+            },
+
+            bindEvents() {
+                document.getElementById('btn-toggle-nav').addEventListener('click', () => this.toggleNavigation());
+                document.getElementById('btn-mob').addEventListener('click', () => this.triggerMOB());
+                document.getElementById('btn-clear-mob').addEventListener('click', () => this.clearMOB());
+            },
+
+            toggleNavigation() {
+                if (!this.state.isNavigating) {
+                    if(!this.state.currentPosition) {
+                        alert("Segnale GPS assente o insufficiente per avviare il tracciamento.");
+                        return;
+                    }
+                    this.state.isNavigating = true;
+                    this.state.currentTrack = {
+                        id: Date.now(),
+                        name: `Rotta ${new Date().toLocaleDateString('it-IT')} ${new Date().toLocaleTimeString('it-IT', {hour: '2-digit', minute:'2-digit'})}`,
+                        date: new Date().toISOString(),
+                        points: [],
+                        distance: 0,
+                        maxSpeed: 0,
+                        startTime: Date.now()
+                    };
+                    
+                    if(this.archivePolyline) this.map.removeLayer(this.archivePolyline);
+                    this.livePolyline.setLatLngs([]);
+
+                    this.livePolyline.addLatLng([this.state.currentPosition.lat, this.state.currentPosition.lng]);
+                    this.state.currentTrack.points.push({ lat: this.state.currentPosition.lat, lng: this.state.currentPosition.lng, time: Date.now(), speed: 0 });
+
+                    document.getElementById('btn-toggle-nav').className = "py-4 px-3 bg-gradient-to-b from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-black rounded-2xl flex flex-col items-center justify-center space-y-2 shadow-lg border border-amber-500/30 transition-all text-xs tracking-wider cursor-pointer";
+                    document.getElementById('icon-nav').setAttribute('data-lucide', 'square');
+                    document.getElementById('text-nav').innerText = "STOP E SALVA";
+                    this.showBanner("Registrazione rotta e navigazione avviata.", "bg-blue-950/80 border-blue-800 text-blue-300");
+                } else {
+                    this.state.isNavigating = false;
+                    this.state.currentTrack.endTime = Date.now();
+                    
+                    if(this.state.currentTrack.points.length > 1) {
+                        StorageManager.saveTrack(this.state.currentTrack);
+                        this.showBanner("Traccia archiviata con successo.", "bg-emerald-950/80 border-emerald-800 text-emerald-300");
+                    } else {
+                        this.showBanner("Traccia troppo corta, log cancellato.", "bg-slate-950 border-slate-800 text-slate-400");
+                    }
+                    
+                    document.getElementById('btn-toggle-nav').className = "py-4 px-3 bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white font-black rounded-2xl flex flex-col items-center justify-center space-y-2 shadow-lg border border-blue-500/30 transition-all text-xs tracking-wider cursor-pointer";
+                    document.getElementById('icon-nav').setAttribute('data-lucide', 'play');
+                    document.getElementById('text-nav').innerText = "INIZIA NAV";
+                    
+                    this.state.currentTrack = null;
+                    document.getElementById('trip-distance').innerText = "0.00";
+                    this.renderTrackArchive();
+                }
+                lucide.createIcons();
+            },
+
+            triggerMOB() {
+                if(!this.state.currentPosition) {
+                    alert("Impossibile marcare il punto MOB senza fix GPS.");
+                    return;
+                }
+                this.state.mobPosition = { ...this.state.currentPosition };
+                
+                document.body.classList.add('animate-mob');
+                this.showBanner("!!! UOMO IN MARE !!! INVERTIRE LA ROTTA IMMEDIATAMENTE", "bg-red-600 text-white text-base py-3 border-transparent");
+                
+                document.getElementById('mob-info-panel').classList.remove('hidden');
+                document.getElementById('mob-coords').innerText = `Lat: ${this.state.mobPosition.lat.toFixed(5)} | Lon: ${this.state.mobPosition.lng.toFixed(5)}`;
+                
+                if (this.mobMarker) this.map.removeLayer(this.mobMarker);
+                this.mobMarker = L.circleMarker([this.state.mobPosition.lat, this.state.mobPosition.lng], {
+                    radius: 14, color: '#ffffff', weight: 3, fillColor: '#ef4444', fillOpacity: 1
+                }).addTo(this.map).bindPopup("<b style='color:red;'>EMERGENZA MOB</b>").openPopup();
+
+                this.updateMobCalculations(this.state.currentPosition.lat, this.state.currentPosition.lng);
+            },
+
+            clearMOB() {
+                this.state.mobPosition = null;
+                document.body.classList.remove('animate-mob');
+                document.getElementById('mob-info-panel').classList.add('hidden');
+                if (this.mobMarker) this.map.removeLayer(this.mobMarker);
+                document.getElementById('sys-alert-banner').classList.add('hidden');
+            },
+
+            async fetchMeteoData(lat, lon) {
+                try {
+                    const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&marine=wave_height&wind_speed_unit=kn&timezone=auto`);
+                    if(!response.ok) throw new Error();
+                    const data = await response.json();
+
+                    document.getElementById('meteo-loading').classList.add('hidden');
+                    document.getElementById('meteo-content').classList.remove('hidden');
+
+                    const temp = data.current.temperature_2m;
+                    const windSpeed = data.current.wind_speed_10m;
+                    const windDir = data.current.wind_direction_10m;
+                    const waveHeight = data.marine ? data.marine.wave_height || 0.3 : 0.4;
+
+                    document.getElementById('meteo-temp').innerText = `${temp}°C`;
+                    document.getElementById('meteo-wind').innerText = `${windSpeed} kn`;
+                    document.getElementById('meteo-waves').innerText = `${waveHeight} m`;
+                    
+                    document.getElementById('wind-dir-arrow').style.transform = `rotate(${windDir}deg)`;
+                } catch (e) {
+                    document.getElementById('meteo-loading').innerText = "Meteo offline.";
+                }
+            },
+
+            renderTrackArchive() {
+                const container = document.getElementById('track-list');
+                const tracks = StorageManager.getAllTracks();
+                
+                if(tracks.length === 0) {
+                    container.innerHTML = `<p class="text-slate-500 text-center italic py-6 text-xs border border-dashed border-slate-800 rounded-xl">Nessuna rotta salvata.</p>`;
+                    return;
+                }
+
+                container.innerHTML = tracks.map(t => `
+                    <div class="bg-slate-950/80 border border-slate-800 p-3 rounded-xl flex items-center justify-between space-x-2 shadow-inner">
+                        <div class="cursor-pointer overflow-hidden flex-1">
+                            <span class="font-bold block text-slate-200 hover:text-blue-400 text-xs truncate transition-colors">${t.name}</span>
+                            <span class="text-[10px] text-slate-400 font-mono block mt-0.5">${t.distance.toFixed(2)} NM | ${t.points.length} Fix</span>
+                        </div>
+                        <div class="flex space-x-1 shrink-0">
+                            <button onclick="App.deleteTrack(${t.id})" class="p-2 bg-red-950/40 hover:bg-red-900/60 text-red-400 hover:text-white rounded-lg border border-red-900/30 transition-all cursor-pointer">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+                lucide.createIcons();
+            },
+
+            deleteTrack(timestamp) {
+                if(confirm("Vuoi cancellare questa traccia dal log?")) {
+                    StorageManager.deleteTrack(timestamp);
+                    this.renderTrackArchive();
+                }
+            }
+        };
+
+        window.onload = () => App.init();
+    </script>
+</body>
+</html>
